@@ -266,6 +266,8 @@ On NemoClaw, the Cloud Security Alliance's analysis explains how a single malici
 
 ### 8.1 Is the server running?
 
+Open PowerShell: press the **Windows key**, type `powershell`, and press **Enter**.
+
 In PowerShell, list anything listening on the ports NVIDIA's reference names:
 
 ```powershell
@@ -275,7 +277,20 @@ Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
   Select-Object LocalAddress, LocalPort, @{n='Process'; e={(Get-Process -Id $_.OwningProcess).ProcessName}}
 ```
 
+Paste the whole block into PowerShell and press **Enter**. If the next line starts with `>>`, press **Enter** once more.
+
 No output means nothing is listening on those ports. Other software can use the `49152` range too, so check the **Process** column before drawing conclusions.
+
+What each line does:
+- `$ports = ...` makes a list of the ports to look at: 13508 to 13518, and 49152 to 49161.
+- `Get-NetTCPConnection -State Listen` lists every port on this PC that's waiting for connections. `-ErrorAction SilentlyContinue` hides any error message.
+- `Where-Object LocalPort -in $ports` keeps only the ports in the list.
+- `Select-Object ...` shows the address, the port, and the name of the program listening on it (`Get-Process` looks up the name from its process number).
+
+What you'll see:
+- **Nothing listening:** PowerShell goes straight back to the prompt, with no table.
+- **Something listening:** a table with **LocalAddress**, **LocalPort** and **Process** columns. A row with `13508` (or another port from the list) and an NVIDIA program name is most likely the MCP server (unsure of the exact process name).
+- **The window:** keep it open for the next check, and for 8.2.
 
 You can also check for the discovery file:
 
@@ -283,9 +298,19 @@ You can also check for the discovery file:
 Test-Path "$env:LOCALAPPDATA\NVIDIA Corporation\NvAppMcpServer\server.json"
 ```
 
+`Test-Path` checks whether a file exists, and `$env:LOCALAPPDATA` is your own `AppData\Local` folder. It prints one word:
+- **`False`:** the discovery file isn't there.
+- **`True`:** the file is there, so the MCP server has been set up on this PC. Whether the file stays after the feature is switched off isn't documented (unsure), so the port check above is the better test of whether it's running.
+
 ### 8.2 Turn it off
 
+Open the NVIDIA App: press the **Windows key**, type `NVIDIA App`, and press **Enter**. **Settings** is in the app's menu down the left side (unsure of its exact place; it may show as a gear icon), and **Features** is a section of the Settings page (unsure).
+
 In the NVIDIA App, go to **Settings** ▸ **Features**, find the AI agents section (**AI Agents and App Connections** in NVIDIA's release notes), and switch off **Allow AI agents to control NVIDIA App**. Then run the check in 8.1 again to confirm nothing is listening.
+
+- **Went well:** the switch shows as off, and the 8.1 check goes straight back to the prompt with no table.
+- **If 8.1 still lists a port:** close the NVIDIA App fully and run the check again (unsure whether the server stops at once or only after a restart). If the switch isn't where these steps say, your version may not have the feature: the 11.0.9.565 beta added it.
+- **The window:** PowerShell can be closed once the check shows nothing.
 
 ### 8.3 Optional: does it check the `Host` header?
 
@@ -298,8 +323,15 @@ curl.exe -i --max-time 5 -H "Host: attacker.example:13508" http://127.0.0.1:1350
 
 `--max-time 5` stops each request after 5 seconds, since an MCP server may hold a `GET` open as a stream.
 
+Run them in PowerShell (as in 8.1), one line at a time. `curl.exe` is the curl program that comes with Windows (the `.exe` makes PowerShell use it, not its own `curl` shortcut). `-i` shows the response's status line and headers as well as its body. `-H "Host: ..."` replaces the `Host` header, the way a rebinding attack's request would arrive. If 8.1 showed the server on a different port, use that port in place of `13508` in both lines.
+
+- **What to look at:** the first line of each response, such as `HTTP/1.1 200 OK` or `HTTP/1.1 403 Forbidden`. The number is the response code.
+- **If you see** `curl: (7) Failed to connect`: nothing is listening on that port. The feature is off, or on another port (8.1).
+- **If you see** `curl: (28) Operation timed out`: the server held the request open for the full 5 seconds. Look at any status line printed above it; with none, the result is inconclusive.
+
 - **The second is refused (such as `403`) and the first isn't:** the server rejects unexpected hosts.
 - **Both get the same response:** inconclusive. The server may not check `Host`, or it may check later, or require authentication first.
+- **The window:** can be closed when you're done. These commands change nothing.
 
 Only test software on your own computer.
 
